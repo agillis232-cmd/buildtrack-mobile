@@ -8,6 +8,7 @@ import * as DocumentPicker from "expo-document-picker"
 import { parseDateOnly } from "@/lib/dates"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
+import { openFile } from "@/lib/files"
 
 const STATUS_COLORS: Record<string, string> = {
   OPEN: "#3B82F6",
@@ -422,7 +423,7 @@ export default function RFIsScreen() {
                     <TouchableOpacity
                       key={doc.id}
                       style={styles.docRow}
-                      onPress={() => Linking.openURL(doc.url)}
+                      onPress={() => openFile(doc.url, token)}
                     >
                       <Text style={styles.docIcon}>📎</Text>
                       <Text style={styles.docName} numberOfLines={1}>{doc.name}</Text>

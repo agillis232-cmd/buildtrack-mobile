@@ -4,9 +4,12 @@ import { useAuth } from "@/lib/auth"
 import { API_URL } from "@/lib/api"
 import * as DocumentPicker from "expo-document-picker"
 import { colors } from "@/lib/theme"
+import { openFile, isImageDocument, viewImageDocuments } from "@/lib/files"
+import { useRouter } from "expo-router"
 
 export default function ClientDocumentsScreen() {
   const { token } = useAuth()
+  const router = useRouter()
   const [documents, setDocuments] = useState<any[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -114,7 +117,7 @@ export default function ClientDocumentsScreen() {
             <TouchableOpacity
               key={doc.id}
               style={styles.docCard}
-              onPress={() => Linking.openURL(doc.fileUrl)}
+              onPress={() => isImageDocument(doc) ? viewImageDocuments(router, documents, doc, token) : openFile(doc.fileUrl, token)}
               activeOpacity={0.8}
             >
               <View style={[styles.fileIconBox, { backgroundColor: getFileColor(doc.mimeType) + "15" }]}>

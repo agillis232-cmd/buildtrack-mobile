@@ -7,6 +7,7 @@ import * as DocumentPicker from "expo-document-picker"
 import { openDocument as openInBluebeam } from "@/lib/openDocument"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
+import { isImageDocument, viewImageDocuments } from "@/lib/files"
 
 export default function ProjectDocumentsScreen() {
   const { id } = useLocalSearchParams()
@@ -122,7 +123,7 @@ export default function ProjectDocumentsScreen() {
             <TouchableOpacity
               key={doc.id}
               style={styles.docCard}
-              onPress={() => openInBluebeam(doc.fileUrl, doc.mimeType)}
+              onPress={() => isImageDocument(doc) ? viewImageDocuments(router, documents, doc, token) : openInBluebeam(doc.fileUrl, doc.mimeType, token)}
               activeOpacity={0.8}
             >
               <View style={[styles.fileIconBox, { backgroundColor: getFileColor(doc.mimeType) + "15" }]}>

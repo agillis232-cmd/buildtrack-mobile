@@ -6,6 +6,7 @@ import { API_URL } from "@/lib/api"
 import { openDocument as openInBluebeam } from "@/lib/openDocument"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
+import { isImageDocument, viewImageDocuments } from "@/lib/files"
 
 const CATEGORIES = ["contract", "plans", "permit", "invoice", "photo", "report", "other"]
 
@@ -111,9 +112,9 @@ export default function DocumentViewerScreen() {
   }
 
   function openDocument() {
-    if (document?.fileUrl) {
-      openInBluebeam(document.fileUrl, document.mimeType)
-    }
+    if (!document?.fileUrl) return
+    if (isImageDocument(document)) viewImageDocuments(router, [document], document, token)
+    else openInBluebeam(document.fileUrl, document.mimeType, token)
   }
 
   function getFileIcon(mimeType: string) {

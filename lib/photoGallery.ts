@@ -8,6 +8,8 @@ export type GalleryPhoto = {
 }
 
 type GalleryCallbacks = {
+  /** View and share only (no note editing or delete), e.g. image documents rather than site photos. */
+  readOnly?: boolean
   /** Called after a photo is deleted in the viewer, so the grid can drop it. */
   onDeleted?: (photoId: string) => void
   /** Called after a photo's note is changed in the viewer. */

@@ -3,6 +3,12 @@
                  "name":  "BuildTrack Pro",
                  "slug":  "buildtrack-mobile",
                  "version":  "1.5.0",
+                 "runtimeVersion":  {
+                                        "policy":  "appVersion"
+                                    },
+                 "updates":  {
+                                 "url":  "https://u.expo.dev/65041af5-d938-4922-96e8-734b54a9ed8e"
+                             },
                  "orientation":  "portrait",
                  "icon":  "./assets/icon.png",
                  "userInterfaceStyle":  "light",
