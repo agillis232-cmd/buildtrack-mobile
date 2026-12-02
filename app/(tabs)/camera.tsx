@@ -9,6 +9,7 @@ import { toDateKey } from "@/lib/dates"
 import { loadCached } from "@/lib/cache"
 import { Screen, ScreenHeader, SectionHeader, Card } from "@/components/ui"
 import { colors, type, type as typography, humanize } from "@/lib/theme"
+import { setScannedReceipt } from "@/lib/receiptScan"
 
 type IconName = keyof typeof Ionicons.glyphMap
 
@@ -61,7 +62,7 @@ export default function QuickActionsScreen() {
       case "expense-scan":
         // Open the new-expense form already filled in from the scanned receipt.
         router.push((scannedExpense
-          ? `/project/${project.id}/add-expense?prefill=${encodeURIComponent(JSON.stringify(scannedExpense))}`
+          ? `/project/${project.id}/add-expense?scanned=1`
           : `/project/${project.id}/add-expense`) as any)
         setScannedExpense(null)
         break
@@ -131,7 +132,7 @@ export default function QuickActionsScreen() {
       Alert.alert("Permission needed", "Please allow camera access")
       return
     }
-    const result = await ImagePicker.launchCameraAsync({ base64: true, quality: 0.6 })
+    const result = await ImagePicker.launchCameraAsync({ base64: true, quality: 0.5 })
     if (result.canceled) return
 
     setScanning(true)
@@ -145,6 +146,7 @@ export default function QuickActionsScreen() {
       if (data.expense) {
         // Keep what was read off the receipt, then ask which project it belongs to.
         setScannedExpense(data.expense)
+        setScannedReceipt(data.expense)
         setPendingAction("expense-scan")
         setShowProjectPicker(true)
       } else {

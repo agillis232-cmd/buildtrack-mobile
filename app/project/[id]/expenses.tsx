@@ -7,6 +7,7 @@ import * as ImagePicker from "expo-image-picker"
 import { parseDateOnly, dateKeyOf } from "@/lib/dates"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
+import { setScannedReceipt } from "@/lib/receiptScan"
 
 export default function ExpensesScreen() {
   const { id } = useLocalSearchParams()
@@ -46,7 +47,8 @@ export default function ExpensesScreen() {
       Alert.alert("Permission needed", "Camera access is required to scan receipts")
       return
     }
-    const result = await ImagePicker.launchCameraAsync({ base64: true, quality: 0.8 })
+    // Lower quality keeps full-page receipts small enough to upload (detail is still plenty to read).
+    const result = await ImagePicker.launchCameraAsync({ base64: true, quality: 0.5 })
     if (result.canceled) return
 
     setScanning(true)
@@ -58,7 +60,8 @@ export default function ExpensesScreen() {
       })
       const data = await res.json()
       if (data.expense) {
-        router.push(`/project/${id}/add-expense?prefill=${encodeURIComponent(JSON.stringify(data.expense))}` as any)
+        setScannedReceipt(data.expense)
+        router.push(`/project/${id}/add-expense?scanned=1` as any)
       } else {
         router.push(`/project/${id}/add-expense` as any)
       }

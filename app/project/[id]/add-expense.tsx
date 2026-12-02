@@ -7,12 +7,13 @@ import { Ionicons } from "@expo/vector-icons"
 import { toDateKey } from "@/lib/dates"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
+import { peekScannedReceipt, parsePrefillParam, type ScannedReceipt } from "@/lib/receiptScan"
 
 export default function AddExpenseScreen() {
-  const { id, prefill } = useLocalSearchParams()
+  const { id, prefill, scanned } = useLocalSearchParams()
   const { token } = useAuth()
   const router = useRouter()
-  const prefillData = prefill ? JSON.parse(decodeURIComponent(prefill as string)) : {}
+  const [prefillData] = useState<ScannedReceipt>(() => (scanned ? peekScannedReceipt() : null) || parsePrefillParam(prefill) || {})
 
   const [vendor, setVendor] = useState(prefillData.vendor || "")
   const [description, setDescription] = useState(prefillData.description || "")
