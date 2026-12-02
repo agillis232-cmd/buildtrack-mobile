@@ -96,7 +96,7 @@ export default function AssistantScreen() {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`
         },
-        body: JSON.stringify({ message: msg, projectId: projectId || null, threadId })
+        body: JSON.stringify({ message: msg, projectId: projectId || null, threadId, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
       })
       const data = await res.json()
       if (data.error) {
