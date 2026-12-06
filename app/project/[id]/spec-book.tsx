@@ -1,11 +1,29 @@
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, TextInput } from "react-native"
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, TextInput, Modal, Alert, KeyboardAvoidingView, Platform, Pressable } from "react-native"
+import * as DocumentPicker from "expo-document-picker"
+import * as FileSystem from "expo-file-system/legacy"
 import { useEffect, useState } from "react"
 import { useAuth } from "@/lib/auth"
 import { API_URL } from "@/lib/api"
 import { Ionicons } from "@expo/vector-icons"
 import { colors } from "@/lib/theme"
-import { CircleButton } from "@/components/ui"
+import { CircleButton, Button } from "@/components/ui"
+import { openFile } from "@/lib/files"
+
+// Fields offered when adding an item from the phone (the rest can be filled in on the website).
+const ADD_FIELDS: { key: string; label: string; placeholder?: string; multiline?: boolean }[] = [
+  { key: "name", label: "Item", placeholder: "e.g. Kitchen faucet" },
+  { key: "brand", label: "Manufacturer" },
+  { key: "model", label: "Model / SKU" },
+  { key: "color", label: "Color / Finish" },
+  { key: "size", label: "Size / Dims" },
+  { key: "qty", label: "Quantity" },
+  { key: "location", label: "Location" },
+  { key: "supplier", label: "Supplier" },
+  { key: "notes", label: "Notes", multiline: true },
+]
+
+const formatSize = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   "Selected": { bg: "#DBEAFE", text: "#2563EB" },
@@ -17,8 +35,14 @@ const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
 
 export default function SpecBookScreen() {
   const { id } = useLocalSearchParams()
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const router = useRouter()
+  // Clients and subcontractors can look; the company's own team can add items and files.
+  const canEdit = !!user && user.role !== "CLIENT" && user.role !== "SUBCONTRACTOR"
+  const [adding, setAdding] = useState<null | { roomId: string; catKey: string; label: string }>(null)
+  const [form, setForm] = useState<Record<string, string>>({})
+  const [savingItem, setSavingItem] = useState(false)
+  const [uploadingItem, setUploadingItem] = useState<string | null>(null)
   const [specBook, setSpecBook] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [expandedRoom, setExpandedRoom] = useState<string | null>(null)
@@ -38,10 +62,72 @@ export default function SpecBookScreen() {
       if (data.specBook) {
         setSpecBook(data.specBook)
         const rooms = data.specBook.data?.rooms?.filter((r: any) => r.active) || []
-        if (rooms.length > 0) setExpandedRoom(rooms[0].id)
+        if (rooms.length > 0) setExpandedRoom(current => current ?? rooms[0].id)
       }
     } catch (e) { console.log("Spec book error:", e) }
     setLoading(false)
+  }
+
+  async function api(path: string, init: RequestInit = {}) {
+    const res = await fetch(`${API_URL}/api/mobile/projects/${id}/spec-book${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers || {}) },
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.")
+    return data
+  }
+
+  async function saveNewItem() {
+    if (!adding) return
+    if (!form.name?.trim()) { Alert.alert("Item name needed", "Give the item a name."); return }
+    setSavingItem(true)
+    try {
+      const { item } = await api("/items", { method: "POST", body: JSON.stringify({ roomId: adding.roomId, catKey: adding.catKey, item: form }) })
+      setAdding(null)
+      setForm({})
+      setExpandedRoom(adding.roomId)
+      setExpandedItem(item.id)
+      await loadSpecBook()
+    } catch (e: any) {
+      Alert.alert("Couldn't add item", e.message)
+    }
+    setSavingItem(false)
+  }
+
+  async function attachFile(itemId: string) {
+    const picked = await DocumentPicker.getDocumentAsync({ type: ["application/pdf"], copyToCacheDirectory: true, multiple: false })
+    if (picked.canceled || !picked.assets?.[0]) return
+    const file = picked.assets[0]
+    const contentType = file.mimeType || "application/pdf"
+    let size = file.size ?? 0
+    if (!size) { const info = await FileSystem.getInfoAsync(file.uri); size = info.exists ? info.size : 0 }
+    setUploadingItem(itemId)
+    try {
+      const { uploadUrl, fileUrl } = await api("/attachments/sign", { method: "POST", body: JSON.stringify({ itemId, fileName: file.name, contentType, size }) })
+      // Straight to private storage: big PDFs never pass through our server.
+      const upload = await FileSystem.uploadAsync(uploadUrl, file.uri, {
+        httpMethod: "PUT", uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT, headers: { "Content-Type": contentType },
+      })
+      if (upload.status < 200 || upload.status >= 300) throw new Error("The upload didn't finish. Check your connection and try again.")
+      await api("/attachments", { method: "POST", body: JSON.stringify({ itemId, fileUrl, name: file.name, size, contentType }) })
+      await loadSpecBook()
+    } catch (e: any) {
+      Alert.alert("Couldn't attach file", e.message)
+    }
+    setUploadingItem(null)
+  }
+
+  function removeFile(itemId: string, attachment: any) {
+    Alert.alert("Remove this file?", `${attachment.name} will be removed from this item and from the project's documents.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: async () => {
+        try {
+          await api(`/attachments?itemId=${encodeURIComponent(itemId)}&documentId=${encodeURIComponent(attachment.documentId)}`, { method: "DELETE" })
+          await loadSpecBook()
+        } catch (e: any) { Alert.alert("Couldn't remove file", e.message) }
+      } },
+    ])
   }
 
   function getItemCode(roomCode: string, catKey: string, idx: number) {
@@ -127,6 +213,18 @@ export default function SpecBookScreen() {
                 <View style={styles.catHeader}>
                   <Text style={styles.catName}>{cat.name}</Text>
                   <Text style={styles.catCount}>({cat.items.length})</Text>
+                  {canEdit && !search && (
+                    <Pressable
+                      onPress={() => { setForm({}); setAdding({ roomId: room.id, catKey: cat.key, label: `${room.name} · ${cat.name}` }) }}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Add item to ${cat.name}`}
+                      style={({ pressed }) => [styles.addChip, pressed && { opacity: 0.6 }]}
+                    >
+                      <Ionicons name="add" size={16} color={colors.text} />
+                      <Text style={styles.addChipText}>Add</Text>
+                    </Pressable>
+                  )}
                 </View>
 
                 {cat.items.map((item: any, idx: number) => {
@@ -179,6 +277,32 @@ export default function SpecBookScreen() {
                               <Text style={styles.notesText}>{item.notes}</Text>
                             </View>
                           ) : null}
+                          {(item.attachments?.length > 0 || canEdit) && (
+                            <View style={styles.filesBox}>
+                              <Text style={styles.detailLabel}>Documents</Text>
+                              {(item.attachments || []).map((a: any) => (
+                                <Pressable key={a.id} onPress={() => openFile(a.url, token)} onLongPress={canEdit ? () => removeFile(item.id, a) : undefined}
+                                  accessibilityRole="button" accessibilityLabel={`Open ${a.name}`} accessibilityHint={canEdit ? "Long press to remove" : undefined}
+                                  style={({ pressed }) => [styles.fileRow, pressed && { opacity: 0.6 }]}>
+                                  <Ionicons name="document-text-outline" size={20} color={colors.danger} />
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.fileName} numberOfLines={1}>{a.name}</Text>
+                                    <Text style={styles.fileMeta}>{[a.size ? formatSize(a.size) : null, a.uploadedByName].filter(Boolean).join(" · ")}</Text>
+                                  </View>
+                                  <Ionicons name="open-outline" size={16} color={colors.chevron} />
+                                </Pressable>
+                              ))}
+                              {canEdit && (
+                                <Button
+                                  label={uploadingItem === item.id ? "Uploading…" : "Attach PDF"}
+                                  icon="attach-outline"
+                                  onPress={() => attachFile(item.id)}
+                                  disabled={!!uploadingItem}
+                                  style={{ marginTop: 6, alignSelf: "flex-start" }}
+                                />
+                              )}
+                            </View>
+                          )}
                         </View>
                       )}
                     </TouchableOpacity>
@@ -189,6 +313,36 @@ export default function SpecBookScreen() {
           </View>
         ))}
       </ScrollView>
+
+      <Modal visible={!!adding} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAdding(null)}>
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <View style={styles.sheetHeader}>
+            <Pressable onPress={() => setAdding(null)} hitSlop={10} accessibilityRole="button"><Text style={styles.sheetCancel}>Cancel</Text></Pressable>
+            <Text style={styles.sheetTitle}>New item</Text>
+            <Pressable onPress={saveNewItem} disabled={savingItem} hitSlop={10} accessibilityRole="button">
+              {savingItem ? <ActivityIndicator color={colors.tint} /> : <Text style={styles.sheetSave}>Add</Text>}
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+            <Text style={styles.sheetContext}>{adding?.label}</Text>
+            {ADD_FIELDS.map(f => (
+              <View key={f.key} style={{ marginBottom: 12 }}>
+                <Text style={styles.fieldLabel}>{f.label}</Text>
+                <TextInput
+                  value={form[f.key] || ""}
+                  onChangeText={v => setForm(prev => ({ ...prev, [f.key]: v }))}
+                  placeholder={f.placeholder}
+                  placeholderTextColor={colors.chevron}
+                  multiline={f.multiline}
+                  autoFocus={f.key === "name"}
+                  style={[styles.fieldInput, f.multiline && { minHeight: 80, textAlignVertical: "top" }]}
+                />
+              </View>
+            ))}
+            <Text style={styles.sheetHint}>You can attach PDFs once the item is added.</Text>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   )
 }
@@ -203,7 +357,7 @@ const styles = StyleSheet.create({
   headerBack: { padding: 4 },
   headerTitle: { fontSize: 18, fontWeight: "700", color: colors.text },
   headerSub: { fontSize: 15, color: colors.textSecondary, marginTop: 2 },
-  progressWrap: { backgroundColor: colors.charcoal, paddingHorizontal: 16, paddingBottom: 12 },
+  progressWrap: { paddingHorizontal: 16, paddingBottom: 4 },
   progressTrack: { height: 4, backgroundColor: colors.track, borderRadius: 2, overflow: "hidden" },
   progressFill: { height: 4, backgroundColor: colors.accent, borderRadius: 2 },
   searchWrap: { flexDirection: "row", alignItems: "center", margin: 16, marginBottom: 8, backgroundColor: "white", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
@@ -232,5 +386,19 @@ const styles = StyleSheet.create({
   detailValue: { fontSize: 13, color: colors.text, marginTop: 1 },
   notesBox: { width: "100%", backgroundColor: "#FAFAF9", borderRadius: 6, padding: 8, marginTop: 4 },
   notesText: { fontSize: 12, color: colors.text, lineHeight: 18, marginTop: 2 },
+  filesBox: { width: "100%", marginTop: 4, gap: 6 },
+  fileRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.fillSubtle, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  fileName: { fontSize: 14, fontWeight: "600", color: colors.text },
+  fileMeta: { fontSize: 12, color: colors.textSecondary, marginTop: 1 },
+  addChip: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 2, backgroundColor: colors.fill, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4 },
+  addChipText: { fontSize: 13, fontWeight: "600", color: colors.text },
+  sheetHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.separator, backgroundColor: colors.card },
+  sheetCancel: { fontSize: 17, color: colors.tint },
+  sheetTitle: { fontSize: 17, fontWeight: "600", color: colors.text },
+  sheetSave: { fontSize: 17, fontWeight: "700", color: colors.tint },
+  sheetContext: { fontSize: 15, color: colors.textSecondary, marginBottom: 16 },
+  fieldLabel: { fontSize: 13, fontWeight: "600", color: colors.textSecondary, marginBottom: 6 },
+  fieldInput: { backgroundColor: colors.card, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, fontSize: 16, color: colors.text },
+  sheetHint: { fontSize: 13, color: colors.textSecondary, marginTop: 4 },
 })
 
