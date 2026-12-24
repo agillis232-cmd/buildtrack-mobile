@@ -105,6 +105,11 @@ export default function ClientDocumentsScreen() {
         <View style={styles.headerBanner}>
           <Text style={styles.title}>Documents</Text>
           <Text style={styles.subtitle}>{documents.length} file{documents.length !== 1 ? "s" : ""}</Text>
+          {projectId && (
+            <TouchableOpacity onPress={() => router.push(`/project/${projectId}/drawings` as any)} style={{ marginTop: 10, alignSelf: "flex-start", backgroundColor: colors.charcoal, borderRadius: 99, paddingHorizontal: 14, paddingVertical: 7 }}>
+              <Text style={{ color: "white", fontWeight: "600", fontSize: 13 }}>View drawings</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {documents.length === 0 ? (

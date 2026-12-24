@@ -92,6 +92,7 @@ async function deleteProject() {
     { label: "Expenses", sub: "Scan receipts & track costs", route: `/project/${id}/expenses`, icon: "receipt-outline" },
     { label: "Photos", sub: "Upload job site photos", route: `/project/${id}/photos`, icon: "camera-outline" },
     { label: "Daily logs", sub: "View & add daily reports", route: `/project/${id}/logs`, icon: "document-text-outline" },
+    { label: "Drawings", sub: "Plan sheets, markups & measuring", route: `/project/${id}/drawings`, icon: "layers-outline" },
     { label: "Documents", sub: "Contracts, plans & permits", route: `/project/${id}/documents`, icon: "folder-outline" },
     { label: "Spec book", sub: "Materials, finishes & fixtures", route: `/project/${id}/spec-book`, icon: "book-outline" },
     ...(isAdmin ? [{ label: "Job financials", sub: "Revenue, expenses & profit", route: `/project-financials/${id}`, icon: "stats-chart-outline" }] : []),
