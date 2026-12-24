@@ -1,10 +1,12 @@
-import { useLocalSearchParams, useRouter } from "expo-router"
+import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router"
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, TextInput, RefreshControl, useWindowDimensions } from "react-native"
 import { Image } from "expo-image"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Ionicons } from "@expo/vector-icons"
 import { useAuth } from "@/lib/auth"
-import { API_URL } from "@/lib/api"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import { loadCached } from "@/lib/cache"
+import { offlineKey } from "@/lib/drawingsOffline"
 import { colors } from "@/lib/theme"
 
 // Plan sheets for a project, grouped by discipline (like Fieldwire). Tapping a sheet
@@ -12,7 +14,7 @@ import { colors } from "@/lib/theme"
 
 type Sheet = {
   id: string; number: string; title: string; discipline: string; archived: boolean; openMarkups: number
-  current: { versionNo: number; revision: string; thumb: string | null } | null
+  current: { id: string; versionNo: number; revision: string; thumb: string | null } | null
 }
 
 const ORDER = ["General", "Civil", "Landscape", "Structural", "Architectural", "Interiors", "Fire Protection", "Plumbing", "Mechanical", "Electrical", "Telecom", "Equipment", "Other"]
@@ -20,7 +22,7 @@ const revLabel = (v: { versionNo: number; revision: string }) => (v.revision ? `
 
 export default function DrawingsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
-  const { token } = useAuth()
+  const { token, user } = useAuth()
   const router = useRouter()
   const { width } = useWindowDimensions()
   const [sheets, setSheets] = useState<Sheet[]>([])
@@ -30,21 +32,28 @@ export default function DrawingsScreen() {
   const [error, setError] = useState("")
   const [q, setQ] = useState("")
   const [discipline, setDiscipline] = useState("All")
+  const [fromCache, setFromCache] = useState(false)
+  const [offline, setOffline] = useState<{ at: number; sheets: number; total: number } | null>(null)
 
+  // The saved copy shows at once (and with no signal); a fresh copy replaces it when it arrives.
   const load = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/drawings?projectId=${id}`, { headers: { Authorization: `Bearer ${token}` } })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Could not load drawings")
+    const fresh = await loadCached(`/api/drawings?projectId=${id}`, token, (data, cached) => {
+      if (data?.error && !data?.drawings) { if (!cached) setError(data.error); return }
       setSheets((data.drawings || []).filter((d: Sheet) => !d.archived))
       setProjectName(data.project?.name || "")
+      setFromCache(cached)
       setError("")
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Check your connection and try again.")
-    }
+      setLoading(false)
+    })
+    if (!fresh) setFromCache(true)
     setLoading(false)
     setRefreshing(false)
   }, [id, token])
+
+  useFocusEffect(useCallback(() => {
+    if (!id) return
+    AsyncStorage.getItem(offlineKey(user?.id, id)).then(v => setOffline(v ? JSON.parse(v) : null)).catch(() => {})
+  }, [id, user?.id]))
 
   useEffect(() => { if (token && id) load() }, [token, id, load])
 
@@ -79,6 +88,19 @@ export default function DrawingsScreen() {
         <TextInput value={q} onChangeText={setQ} placeholder="Search sheet number or title" placeholderTextColor={colors.chevron} style={styles.searchInput} autoCorrect={false} />
       </View>
 
+      <View style={styles.offlineRow}>
+        <Ionicons name={offline ? "cloud-done-outline" : "cloud-download-outline"} size={18} color={offline ? colors.success : colors.textSecondary} />
+        <Text style={styles.offlineText} numberOfLines={2}>
+          {fromCache && !sheets.length ? "No signal and nothing saved yet." : fromCache ? "No signal: showing saved sheets. " : ""}
+          {offline ? `Saved for offline ${new Date(offline.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} (${offline.sheets} sheets)` : "Not saved for offline yet"}
+        </Text>
+        {!!sheets.length && !fromCache && (
+          <TouchableOpacity onPress={() => router.push({ pathname: "/offline/[projectId]", params: { projectId: id } } as any)} style={styles.offlineBtn}>
+            <Text style={styles.offlineBtnText}>{offline ? "Update" : "Download"}</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       {disciplines.length > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingBottom: 8 }}>
           {["All", ...disciplines].map(d => (
@@ -108,7 +130,7 @@ export default function DrawingsScreen() {
                   onPress={() => router.push({ pathname: "/drawing/[id]", params: { id: s.id } } as any)}>
                   <View style={styles.thumbWrap}>
                     {s.current?.thumb
-                      ? <Image source={{ uri: s.current.thumb }} style={styles.thumb} contentFit="contain" transition={150} cachePolicy="memory-disk" recyclingKey={s.id} />
+                      ? <Image source={{ uri: s.current.thumb, cacheKey: `sheet-thumb-${s.current.id}` }} style={styles.thumb} contentFit="contain" transition={150} cachePolicy="memory-disk" recyclingKey={s.id} />
                       : <Ionicons name="document-outline" size={28} color={colors.chevron} />}
                     {s.openMarkups > 0 && <View style={styles.countBadge}><Text style={styles.countText}>{s.openMarkups}</Text></View>}
                   </View>
@@ -156,6 +178,10 @@ const styles = StyleSheet.create({
   rev: { fontSize: 11, color: colors.textSecondary, backgroundColor: colors.fillSubtle, borderRadius: 5, paddingHorizontal: 5, overflow: "hidden" },
   title: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   error: { color: colors.danger, fontSize: 14, padding: 12 },
+  offlineRow: { flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 16, marginBottom: 8, backgroundColor: "white", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  offlineText: { flex: 1, fontSize: 13, color: colors.textSecondary },
+  offlineBtn: { backgroundColor: colors.charcoal, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 },
+  offlineBtnText: { color: "white", fontSize: 13, fontWeight: "600" },
   empty: { alignItems: "center", padding: 40, gap: 8 },
   emptyTitle: { fontSize: 17, fontWeight: "700", color: colors.text },
   emptyText: { fontSize: 14, color: colors.textSecondary, textAlign: "center", lineHeight: 20 },
