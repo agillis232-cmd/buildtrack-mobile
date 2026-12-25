@@ -105,7 +105,8 @@ async function deleteProject() {
 
   const statusTone = project.status === "ACTIVE" ? "success" : project.status === "ON_HOLD" ? "danger" : project.status === "PRE_CONSTRUCTION" ? "warning" : "neutral"
   const stats = [
-    ...(isAdmin ? [{ label: "Contract", value: `$${(project.contractValue / 1000).toFixed(0)}k` }] : []),
+    // Original contract plus approved change orders.
+    ...(isAdmin ? [{ label: "Contract", value: `$${((project.contractValue + (project.approvedCOTotal || 0)) / 1000).toFixed(0)}k` }] : []),
     { label: "Daily logs", value: String(project._count?.dailyLogs || 0) },
     { label: "Change orders", value: String(project._count?.changeOrders || 0) },
   ]
