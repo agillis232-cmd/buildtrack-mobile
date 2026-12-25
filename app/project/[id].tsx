@@ -95,6 +95,7 @@ async function deleteProject() {
     { label: "Drawings", sub: "Plan sheets, markups & measuring", route: `/project/${id}/drawings`, icon: "layers-outline" },
     { label: "Documents", sub: "Contracts, plans & permits", route: `/project/${id}/documents`, icon: "folder-outline" },
     { label: "Spec book", sub: "Materials, finishes & fixtures", route: `/project/${id}/spec-book`, icon: "book-outline" },
+    ...(isAdmin ? [{ label: "Job cost", sub: "Budget vs actual by cost code", route: `/project-jobcost/${id}`, icon: "pie-chart-outline" }] : []),
     ...(isAdmin ? [{ label: "Job financials", sub: "Revenue, expenses & profit", route: `/project-financials/${id}`, icon: "stats-chart-outline" }] : []),
     { label: "Messages", sub: "Notes & communication", route: `/project/${id}/messages`, icon: "chatbubble-outline" },
   ]

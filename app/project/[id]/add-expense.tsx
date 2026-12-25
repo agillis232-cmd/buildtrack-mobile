@@ -8,6 +8,8 @@ import { toDateKey } from "@/lib/dates"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
 import { peekScannedReceipt, parsePrefillParam, type ScannedReceipt } from "@/lib/receiptScan"
+import { useCostCodes } from "@/lib/costCodes"
+import { CostCodePicker } from "@/components/CostCodePicker"
 
 export default function AddExpenseScreen() {
   const { id, prefill, scanned } = useLocalSearchParams()
@@ -19,28 +21,23 @@ export default function AddExpenseScreen() {
   const [description, setDescription] = useState(prefillData.description || "")
   const [amount, setAmount] = useState(prefillData.amount?.toString() || "")
   const [date, setDate] = useState(prefillData.date || toDateKey(new Date()))
-  const [categories, setCategories] = useState<any[]>([])
+  // Categories, cost codes and the category -> code map (saved on the phone for no-signal use).
+  const { codes, categories, categoryMap } = useCostCodes(token)
   const [categoryId, setCategoryId] = useState("")
   const [showCategories, setShowCategories] = useState(false)
+  const [costCodeId, setCostCodeId] = useState<string | null>(null)
+  // Once someone picks a code themselves, changing the category stops suggesting one.
+  const [codeTouched, setCodeTouched] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    loadCategories()
-  }, [])
+    if (!categoryId && categories.length) chooseCategory(categories[0].id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categories])
 
-  async function loadCategories() {
-    try {
-      const res = await fetch(`${API_URL}/api/categories`, {
-        headers: { "Authorization": `Bearer ${token}` }
-      })
-      if (res.ok) {
-        const data = await res.json()
-        setCategories(data.categories || [])
-        if (data.categories?.length > 0 && !categoryId) {
-          setCategoryId(data.categories[0].id)
-        }
-      }
-    } catch (e) { console.log("Error loading categories:", e) }
+  function chooseCategory(id: string) {
+    setCategoryId(id)
+    if (!codeTouched) setCostCodeId(categoryMap[id]?.costCodeId || null)
   }
 
   async function save() {
@@ -56,7 +53,12 @@ export default function AddExpenseScreen() {
           "Authorization": `Bearer ${token}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({ vendor, description, amount: parseFloat(amount), date, categoryId: categoryId || undefined })
+        body: JSON.stringify({
+          vendor, description, amount: parseFloat(amount), date, categoryId: categoryId || undefined,
+          costCodeId, costType: categoryMap[categoryId]?.costType,
+          // Lines read off a scanned receipt, so catalog prices can update from them.
+          lineItems: prefillData.lineItems || undefined,
+        })
       })
       if (res.ok) {
         router.back()
@@ -151,7 +153,7 @@ export default function AddExpenseScreen() {
                 {categories.map(cat => (
                   <TouchableOpacity
                     key={cat.id}
-                    onPress={() => { setCategoryId(cat.id); setShowCategories(false) }}
+                    onPress={() => { chooseCategory(cat.id); setShowCategories(false) }}
                     style={[styles.categoryItem, categoryId === cat.id && styles.categoryItemSelected]}
                   >
                     <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: cat.color || "#6B7280" }} />
@@ -165,6 +167,17 @@ export default function AddExpenseScreen() {
             )}
           </View>
         </View>
+
+        {codes.length > 0 && (
+          <View style={[styles.card, { marginTop: 0 }]}>
+            <CostCodePicker
+              codes={codes}
+              value={costCodeId}
+              onChange={id => { setCostCodeId(id); setCodeTouched(true) }}
+              hint={!codeTouched && costCodeId ? "Suggested from the category. Tap to change." : "Puts this cost on the right line of the job cost report."}
+            />
+          </View>
+        )}
 
         {/* Save button */}
         <TouchableOpacity onPress={save} disabled={saving} style={[styles.saveBtn, saving && { opacity: 0.6 }]}>

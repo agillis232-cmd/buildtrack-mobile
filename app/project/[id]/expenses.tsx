@@ -8,6 +8,8 @@ import { parseDateOnly, dateKeyOf } from "@/lib/dates"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
 import { setScannedReceipt } from "@/lib/receiptScan"
+import { useCostCodes } from "@/lib/costCodes"
+import { CostCodePicker } from "@/components/CostCodePicker"
 
 export default function ExpensesScreen() {
   const { id } = useLocalSearchParams()
@@ -23,6 +25,8 @@ export default function ExpensesScreen() {
   const [description, setDescription] = useState("")
   const [amount, setAmount] = useState("")
   const [date, setDate] = useState("")
+  const [costCodeId, setCostCodeId] = useState<string | null>(null)
+  const { codes } = useCostCodes(token)
 
   useEffect(() => {
     if (token && id) loadExpenses()
@@ -77,6 +81,7 @@ export default function ExpensesScreen() {
     setDescription(expense.description || "")
     setAmount(expense.amount.toString())
     setDate(dateKeyOf(expense.date))
+    setCostCodeId(expense.costCodeId || null)
   }
 
   function closeEdit() {
@@ -97,7 +102,7 @@ export default function ExpensesScreen() {
       const res = await fetch(`${API_URL}/api/mobile/projects/${id}/expenses/${editingExpense.id}`, {
         method: "PATCH",
         headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ vendor, description, amount: parseFloat(amount), date })
+        body: JSON.stringify({ vendor, description, amount: parseFloat(amount), date, ...(codes.length ? { costCodeId } : {}) })
       })
       const data = await res.json()
       if (data.expense) {
@@ -170,7 +175,10 @@ export default function ExpensesScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.expenseVendor}>{expense.vendor}</Text>
                   {expense.description ? <Text style={styles.expenseDesc} numberOfLines={1}>{expense.description}</Text> : null}
-                  <Text style={styles.expenseDate}>{parseDateOnly(expense.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</Text>
+                  <Text style={styles.expenseDate}>
+                    {parseDateOnly(expense.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                    {expense.costCode ? `  ·  ${expense.costCode.code}` : codes.length ? "  ·  No cost code" : ""}
+                  </Text>
                 </View>
               </View>
               <View style={styles.expenseRight}>
@@ -215,6 +223,11 @@ export default function ExpensesScreen() {
                 <TextInput style={styles.input} value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" placeholderTextColor={colors.chevron} />
               </View>
             </View>
+            {codes.length > 0 && (
+              <View style={styles.field}>
+                <CostCodePicker codes={codes} value={costCodeId} onChange={setCostCodeId} />
+              </View>
+            )}
             <View style={styles.modalBtns}>
               <TouchableOpacity style={styles.cancelBtn} onPress={closeEdit}>
                 <Text style={styles.cancelText}>Cancel</Text>

@@ -11,11 +11,14 @@ import { Ionicons } from "@expo/vector-icons"
 import { parseDateOnly, toDateKey } from "@/lib/dates"
 import { colors } from "@/lib/theme"
 import { CircleButton } from "@/components/ui"
+import { useCostCodes } from "@/lib/costCodes"
+import { CostCodePicker } from "@/components/CostCodePicker"
 
 const STATUS_COLORS: Record<string, string> = { PENDING: "#D97706", APPROVED: "#16A34A", REJECTED: "#DC2626" }
 
 export default function TimeScreen() {
-  const { user } = useAuth()
+  const { user, token } = useAuth()
+  const { codes } = useCostCodes(token)
   const [entries, setEntries] = useState<any[]>([])
   const [projects, setProjects] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -28,6 +31,7 @@ export default function TimeScreen() {
   const [date, setDate] = useState(toDateKey(new Date()))
   const [hours, setHours] = useState("")
   const [notes, setNotes] = useState("")
+  const [costCodeId, setCostCodeId] = useState<string | null>(null)
 
   const isAdmin = user?.role === "ADMIN" || user?.role === "PROJECT_MANAGER"
 
@@ -71,7 +75,7 @@ export default function TimeScreen() {
       const res = await fetch(`${API_URL}/api/mobile/time`, {
         method: "POST",
         headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, date, hoursWorked: hours, notes })
+        body: JSON.stringify({ projectId, date, hoursWorked: hours, notes, costCodeId })
       })
       const data = await res.json()
       if (data.entry) {
@@ -80,6 +84,7 @@ export default function TimeScreen() {
         setProjectId("")
         setHours("")
         setNotes("")
+        // The cost code stays: people usually log the same kind of work again.
       }
     } catch (e) { Alert.alert("Error", "Could not save") }
     setSaving(false)
@@ -233,6 +238,7 @@ export default function TimeScreen() {
                       {parseDateOnly(entry.date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
                     </Text>
                   </View>
+                  {entry.costCode && <Text style={{ fontSize: 11, color: colors.textSecondary, flexShrink: 1 }} numberOfLines={1}>{entry.costCode.code} {entry.costCode.name}</Text>}
                   <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 99, backgroundColor: statusColor + "15" }}>
                     <Text style={{ fontSize: 11, fontWeight: "600", color: statusColor }}>{entry.status}</Text>
                   </View>
@@ -351,8 +357,14 @@ export default function TimeScreen() {
               placeholder="What did you work on?"
               placeholderTextColor={colors.chevron}
               multiline
-              style={{ backgroundColor: colors.fillSubtle, borderRadius: 10, padding: 12, fontSize: 15, marginBottom: 20, height: 70, textAlignVertical: "top", color: colors.text }}
+              style={{ backgroundColor: colors.fillSubtle, borderRadius: 10, padding: 12, fontSize: 15, marginBottom: codes.length ? 14 : 20, height: 70, textAlignVertical: "top", color: colors.text }}
             />
+
+            {codes.length > 0 && (
+              <View style={{ marginBottom: 20 }}>
+                <CostCodePicker codes={codes} value={costCodeId} onChange={setCostCodeId} label="Cost code (what kind of work)" />
+              </View>
+            )}
 
             <TouchableOpacity
               onPress={saveEntry}

@@ -184,8 +184,48 @@ export default function EstimateDetailScreen() {
           {estimate.project && <Row label="Project" value={estimate.project.name} last />}
         </View>
 
-        {/* Line Items by Category */}
-        {estimate.categories?.map((cat: any) => (
+        {/* Line items by section: what each line is made of (material, labor, equipment, sub) */}
+        {estimate.sections?.map((sec: any) => (
+          <View key={sec.id} style={styles.categoryCard}>
+            <Text style={styles.categoryName}>{sec.csiDivision ? `${sec.csiDivision} · ` : ""}{sec.name}</Text>
+            {(sec.items || []).map((item: any) => {
+              const q = item.quantity || 0
+              const parts = [
+                { label: "Material", v: q * (item.materialCost || 0) },
+                { label: "Labor", v: q * (item.laborHours || 0) * (item.laborRate || 0), note: item.laborHours ? `${Math.round(q * item.laborHours * 10) / 10}h` : "" },
+                { label: "Equip.", v: q * (item.equipmentCost || 0) },
+                { label: "Sub", v: q * (item.subCost || 0) },
+              ].filter(p => p.v > 0.005)
+              return (
+                <View key={item.id} style={styles.lineItem}>
+                  <View style={styles.lineItemLeft}>
+                    <Text style={styles.lineItemDesc}>{item.description}</Text>
+                    <Text style={styles.lineItemDetail}>
+                      {q.toLocaleString()} {item.unit}{item.costCode ? `  ·  ${item.costCode.code}` : ""}
+                    </Text>
+                    {parts.length > 0 && (
+                      <View style={styles.partRow}>
+                        {parts.map(p => (
+                          <Text key={p.label} style={[styles.partChip, p.label === "Sub" && styles.partChipSub]}>
+                            {p.label} ${Math.round(p.v).toLocaleString()}{p.note ? ` (${p.note})` : ""}
+                          </Text>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.lineItemTotal}>${Math.round(item.subtotal || 0).toLocaleString()}</Text>
+                </View>
+              )
+            })}
+            <View style={styles.catTotal}>
+              <Text style={styles.catTotalLabel}>Section total</Text>
+              <Text style={styles.catTotalValue}>${Math.round((sec.items || []).reduce((s: number, i: any) => s + (i.subtotal || 0), 0)).toLocaleString()}</Text>
+            </View>
+          </View>
+        ))}
+
+        {/* Older estimates saved by category */}
+        {!estimate.sections && estimate.categories?.map((cat: any) => (
           <View key={cat.id} style={styles.categoryCard}>
             <Text style={styles.categoryName}>{cat.name}</Text>
             {cat.lineItems?.map((item: any) => (
@@ -436,6 +476,9 @@ const styles = StyleSheet.create({
   lineItemDetail: { fontSize: 11, color: colors.textSecondary },
   lineItemTotal: { fontSize: 13, fontWeight: "700", color: colors.text },
   lineItemTotalExcluded: { color: colors.textSecondary, fontStyle: "italic" },
+  partRow: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 4 },
+  partChip: { fontSize: 11, color: colors.textSecondary, backgroundColor: colors.fillSubtle, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, overflow: "hidden" },
+  partChipSub: { color: colors.info, backgroundColor: colors.infoSoft },
   catTotal: { flexDirection: "row", justifyContent: "space-between", padding: 14, backgroundColor: colors.fillSubtle },
   catTotalLabel: { fontSize: 12, fontWeight: "600", color: colors.textSecondary },
   catTotalValue: { fontSize: 14, fontWeight: "700", color: colors.text },
