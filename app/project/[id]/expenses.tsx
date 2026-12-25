@@ -10,6 +10,7 @@ import { CircleButton } from "@/components/ui"
 import { setScannedReceipt } from "@/lib/receiptScan"
 import { useCostCodes } from "@/lib/costCodes"
 import { CostCodePicker } from "@/components/CostCodePicker"
+import { SplitSheet } from "@/components/SplitEditor"
 
 export default function ExpensesScreen() {
   const { id } = useLocalSearchParams()
@@ -27,6 +28,7 @@ export default function ExpensesScreen() {
   const [date, setDate] = useState("")
   const [costCodeId, setCostCodeId] = useState<string | null>(null)
   const { codes } = useCostCodes(token)
+  const [splitting, setSplitting] = useState<string | null>(null)
 
   useEffect(() => {
     if (token && id) loadExpenses()
@@ -177,7 +179,7 @@ export default function ExpensesScreen() {
                   {expense.description ? <Text style={styles.expenseDesc} numberOfLines={1}>{expense.description}</Text> : null}
                   <Text style={styles.expenseDate}>
                     {parseDateOnly(expense.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                    {expense.costCode ? `  ·  ${expense.costCode.code}` : codes.length ? "  ·  No cost code" : ""}
+                    {expense._count?.splits ? `  ·  Split across ${expense._count.splits} code${expense._count.splits === 1 ? "" : "s"}` : expense.costCode ? `  ·  ${expense.costCode.code}` : codes.length ? "  ·  No cost code" : ""}
                   </Text>
                 </View>
               </View>
@@ -200,6 +202,11 @@ export default function ExpensesScreen() {
           <Text style={styles.fabText}>Add Expense</Text>
         </TouchableOpacity>
       </View>
+
+      <SplitSheet
+        visible={!!splitting} projectId={String(id)} kind="expense" id={splitting} token={token} codes={codes}
+        onClose={() => setSplitting(null)} onSaved={() => { setSplitting(null); loadExpenses() }}
+      />
 
       <Modal visible={!!editingExpense} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
@@ -225,7 +232,15 @@ export default function ExpensesScreen() {
             </View>
             {codes.length > 0 && (
               <View style={styles.field}>
-                <CostCodePicker codes={codes} value={costCodeId} onChange={setCostCodeId} />
+                <CostCodePicker codes={codes} value={costCodeId} onChange={setCostCodeId} label={editingExpense?._count?.splits ? "Cost code (for the part that isn't split)" : "Cost code"} />
+                <TouchableOpacity
+                  onPress={() => { const id = editingExpense.id; closeEdit(); setTimeout(() => setSplitting(id), 350) }}
+                  style={{ marginTop: 10, flexDirection: "row", alignItems: "center", gap: 6 }} accessibilityRole="button"
+                >
+                  <Text style={{ color: colors.tint, fontWeight: "600", fontSize: 15 }}>
+                    {editingExpense?._count?.splits ? "Change the split" : editingExpense?._count?.lineItems ? `Split across cost codes (${editingExpense._count.lineItems} scanned lines)` : "Split across cost codes"}
+                  </Text>
+                </TouchableOpacity>
               </View>
             )}
             <View style={styles.modalBtns}>

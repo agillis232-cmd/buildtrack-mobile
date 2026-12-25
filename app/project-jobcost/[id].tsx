@@ -7,6 +7,8 @@ import { loadCached } from "@/lib/cache"
 import { parseDateOnly } from "@/lib/dates"
 import { colors, type } from "@/lib/theme"
 import { Screen, ScreenHeader, Card, Chip, ProgressBar, SegmentedControl, EmptyState } from "@/components/ui"
+import { SplitSheet } from "@/components/SplitEditor"
+import { useCostCodes } from "@/lib/costCodes"
 
 // Job cost on the phone: budget vs actual vs forecast by cost code, the costs behind each line,
 // and subcontracts. Same numbers as the web job cost page.
@@ -17,7 +19,7 @@ type Line = {
   revised: number; budgetHours: number; actual: number; actualHours: number; committed: number; open: number
   etc: number; projected: number; variance: number; pctUsed: number | null; status: "ok" | "warn" | "over"
 }
-type Row = { kind: "expense" | "invoice" | "split" | "time"; id: string; date: string | null; who: string; description: string; amount: number; hours?: number; costType: CostType; costCodeId: string | null; lineKey?: string }
+type Row = { kind: "expense" | "esplit" | "invoice" | "split" | "time"; id: string; parentId?: string; date: string | null; who: string; description: string; amount: number; hours?: number; costType: CostType; costCodeId: string | null; lineKey?: string }
 type Commitment = { id: string; name: string; trade: string; code: string | null; contract: number; billed: number; open: number; overBilled: number }
 type Data = {
   project: { name: string; budgetStatus: "none" | "draft" | "approved" }
@@ -31,7 +33,7 @@ const STATUS = {
   warn: { color: "#D97706", label: "Watch" },
   over: { color: "#DC2626", label: "Over" },
 }
-const KIND = { expense: "Receipt", invoice: "Bill", split: "Bill", time: "Time" }
+const KIND = { expense: "Receipt", esplit: "Receipt (split)", invoice: "Bill", split: "Bill (split)", time: "Time" }
 const money = (n: number) => {
   const v = n || 0
   if (Math.abs(v) < 0.5) return "$0"
@@ -52,6 +54,8 @@ export default function JobCostScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [tab, setTab] = useState<"lines" | "subs">("lines")
   const [open, setOpen] = useState<string | null>(null)
+  const { codes } = useCostCodes(token)
+  const [splitting, setSplitting] = useState<{ kind: "expense" | "invoice"; id: string } | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -151,13 +155,17 @@ export default function JobCostScreen() {
               {isOpen && (
                 <View style={styles.costs}>
                   {rows.length === 0 ? <Text style={type.footnote}>No costs on this line yet.</Text> : rows.slice(0, 25).map(r => (
-                    <View key={`${r.kind}-${r.id}`} style={styles.costRow}>
+                    <Pressable key={`${r.kind}-${r.id}`} style={({ pressed }) => [styles.costRow, pressed && r.kind !== "time" && { opacity: 0.6 }]}
+                      disabled={r.kind === "time" || !codes.length}
+                      onPress={() => setSplitting({ kind: r.kind === "expense" || r.kind === "esplit" ? "expense" : "invoice", id: r.parentId || r.id })}
+                      accessibilityRole="button" accessibilityHint="Split it across cost codes">
                       <View style={{ flex: 1 }}>
                         <Text style={type.subhead} numberOfLines={1}>{r.who || KIND[r.kind]}</Text>
                         <Text style={type.caption} numberOfLines={1}>{KIND[r.kind]}{r.date ? ` · ${parseDateOnly(r.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}{r.hours ? ` · ${r.hours}h` : ""}{r.description ? ` · ${r.description}` : ""}</Text>
                       </View>
                       <Text style={[type.subhead, { fontWeight: "600", color: colors.text }]}>{money(r.amount)}</Text>
-                    </View>
+                      {r.kind !== "time" && codes.length > 0 && <Ionicons name="git-branch-outline" size={15} color={colors.chevron} />}
+                    </Pressable>
                   ))}
                   {rows.length > 25 && <Text style={[type.caption, { marginTop: 6 }]}>+ {rows.length - 25} more on the web report</Text>}
                 </View>
@@ -185,7 +193,11 @@ export default function JobCostScreen() {
           </Card>
         ))
       )}
-      <Text style={[type.caption, { textAlign: "center", marginTop: 4 }]}>Projected = actual + open subcontracts + what&apos;s left of each budget line.</Text>
+      <Text style={[type.caption, { textAlign: "center", marginTop: 4 }]}>Projected = actual + open subcontracts + what&apos;s left of each budget line. Tap a receipt or bill to split it across cost codes.</Text>
+      <SplitSheet
+        visible={!!splitting} projectId={String(id)} kind={splitting?.kind || "expense"} id={splitting?.id || null} token={token} codes={codes}
+        onClose={() => setSplitting(null)} onSaved={() => { setSplitting(null); load() }}
+      />
     </Screen>
   )
 }

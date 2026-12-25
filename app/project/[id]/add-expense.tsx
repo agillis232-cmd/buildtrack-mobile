@@ -10,6 +10,7 @@ import { CircleButton } from "@/components/ui"
 import { peekScannedReceipt, parsePrefillParam, type ScannedReceipt } from "@/lib/receiptScan"
 import { useCostCodes } from "@/lib/costCodes"
 import { CostCodePicker } from "@/components/CostCodePicker"
+import { SplitRowsEditor, LineCodesEditor, type SplitRow } from "@/components/SplitEditor"
 
 export default function AddExpenseScreen() {
   const { id, prefill, scanned } = useLocalSearchParams()
@@ -29,6 +30,15 @@ export default function AddExpenseScreen() {
   // Once someone picks a code themselves, changing the category stops suggesting one.
   const [codeTouched, setCodeTouched] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Splitting across cost codes while saving: by the scanned lines, or by amounts.
+  const scannedLines = (prefillData.lineItems || []).filter(l => (Number(l.amount) || 0) !== 0 || l.description)
+  const [splitMode, setSplitMode] = useState<"none" | "lines" | "amount">("none")
+  const [lineCodes, setLineCodes] = useState<Record<string, string | null>>({})
+  const [splitRows, setSplitRows] = useState<SplitRow[]>([])
+  function startSplit() {
+    setSplitMode(scannedLines.length ? "lines" : "amount")
+    setSplitRows([{ costCodeId, amount: amount || "", description: "" }, { costCodeId: null, amount: "", description: "" }])
+  }
 
   useEffect(() => {
     if (!categoryId && categories.length) chooseCategory(categories[0].id)
@@ -56,11 +66,15 @@ export default function AddExpenseScreen() {
         body: JSON.stringify({
           vendor, description, amount: parseFloat(amount), date, categoryId: categoryId || undefined,
           costCodeId, costType: categoryMap[categoryId]?.costType,
-          // Lines read off a scanned receipt, so catalog prices can update from them.
-          lineItems: prefillData.lineItems || undefined,
+          // Lines read off a scanned receipt, so catalog prices can update from them (with their codes when split by line).
+          lineItems: scannedLines.length ? scannedLines.map((l, i) => ({ ...l, costCodeId: splitMode === "lines" ? lineCodes[`l${i}`] || null : null })) : undefined,
+          splitByLines: splitMode === "lines" || undefined,
+          splits: splitMode === "amount" ? splitRows.filter(r => Number(r.amount)).map(r => ({ costCodeId: r.costCodeId, amount: Number(r.amount), description: r.description })) : undefined,
         })
       })
       if (res.ok) {
+        const data = await res.json().catch(() => ({}))
+        if (data.splitError) Alert.alert("Saved, but not split", `${data.splitError}. Open the receipt to split it.`)
         router.back()
       } else {
         Alert.alert("Error", "Could not save expense")
@@ -176,6 +190,39 @@ export default function AddExpenseScreen() {
               onChange={id => { setCostCodeId(id); setCodeTouched(true) }}
               hint={!codeTouched && costCodeId ? "Suggested from the category. Tap to change." : "Puts this cost on the right line of the job cost report."}
             />
+          </View>
+        )}
+
+        {codes.length > 0 && (
+          <View style={[styles.card, { marginTop: 0 }]}>
+            {splitMode === "none" ? (
+              <TouchableOpacity onPress={startSplit} style={{ flexDirection: "row", alignItems: "center", gap: 8 }} accessibilityRole="button">
+                <Ionicons name="git-branch-outline" size={18} color={colors.tint} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: colors.tint }}>Split across cost codes</Text>
+                  <Text style={{ fontSize: 12, color: colors.textSecondary }}>{scannedLines.length ? `Give each of the ${scannedLines.length} scanned lines its own code` : "When this receipt covers more than one kind of work"}</Text>
+                </View>
+              </TouchableOpacity>
+            ) : (
+              <View style={{ gap: 12 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <Text style={styles.label}>Split across cost codes</Text>
+                  <TouchableOpacity onPress={() => setSplitMode("none")} accessibilityRole="button"><Text style={{ color: colors.tint, fontWeight: "600" }}>Don&apos;t split</Text></TouchableOpacity>
+                </View>
+                {scannedLines.length > 0 && (
+                  <View style={{ flexDirection: "row", backgroundColor: colors.fill, borderRadius: 10, padding: 2 }}>
+                    {(["lines", "amount"] as const).map(k => (
+                      <TouchableOpacity key={k} onPress={() => setSplitMode(k)} style={{ flex: 1, paddingVertical: 7, borderRadius: 8, alignItems: "center", backgroundColor: splitMode === k ? "white" : "transparent" }}>
+                        <Text style={{ fontSize: 14, fontWeight: splitMode === k ? "600" : "400", color: colors.text }}>{k === "lines" ? "By line" : "By amount"}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+                {splitMode === "lines"
+                  ? <LineCodesEditor codes={codes} lines={scannedLines.map((l, i) => ({ key: `l${i}`, description: l.description || "", amount: Number(l.amount) || (Number(l.qty) || 1) * (Number(l.unitPrice) || 0) }))} value={lineCodes} onChange={setLineCodes} total={parseFloat(amount) || 0} />
+                  : <SplitRowsEditor codes={codes} rows={splitRows} onChange={setSplitRows} total={parseFloat(amount) || 0} />}
+              </View>
+            )}
           </View>
         )}
 
