@@ -75,6 +75,11 @@ export default function AddExpenseScreen() {
       if (res.ok) {
         const data = await res.json().catch(() => ({}))
         if (data.splitError) Alert.alert("Saved, but not split", `${data.splitError}. Open the receipt to split it.`)
+        // The server found the same receipt already logged: ask before leaving.
+        if (data.duplicate && data.expense?.id) {
+          askAboutDuplicate(data.expense.id, data.duplicate.message)
+          return
+        }
         router.back()
       } else {
         Alert.alert("Error", "Could not save expense")
@@ -83,6 +88,28 @@ export default function AddExpenseScreen() {
       Alert.alert("Error", "Connection error")
     }
     setSaving(false)
+  }
+
+  function askAboutDuplicate(expenseId: string, message: string) {
+    const url = `${API_URL}/api/mobile/projects/${id}/expenses/${expenseId}`
+    const headers = { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" }
+    Alert.alert(
+      "Possible duplicate receipt",
+      `${message || "This receipt looks like one already logged."} Remove the one you just added, or keep both if it was a separate purchase.`,
+      [
+        { text: "Keep both", onPress: async () => {
+          await fetch(url, { method: "PATCH", headers, body: JSON.stringify({ notDuplicate: true }) }).catch(() => {})
+          setSaving(false); router.back()
+        } },
+        { text: "Remove it", style: "destructive", onPress: async () => {
+          const r = await fetch(url, { method: "DELETE", headers }).catch(() => null)
+          setSaving(false)
+          if (r?.ok) router.back()
+          else Alert.alert("Error", "Could not remove it. Delete it from the expenses list.")
+        } },
+      ],
+      { cancelable: false }
+    )
   }
 
   const selectedCategory = categories.find(c => c.id === categoryId)

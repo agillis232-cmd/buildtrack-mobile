@@ -237,7 +237,8 @@ export default function QuickActionsScreen() {
       })
       const data = await res.json()
       if (data.expense) {
-        Alert.alert("Saved!", `$${data.expense.amount.toLocaleString()} added to overhead`)
+        if (data.duplicate) Alert.alert("Saved, but it may be a duplicate", `${data.duplicate.message || "This receipt looks like one already logged."} Review it under Possible duplicate receipts on the website's Expenses page.`)
+        else Alert.alert("Saved!", `$${data.expense.amount.toLocaleString()} added to overhead`)
         setShowOverheadModal(false)
         setOverheadScanned(null)
       } else {
